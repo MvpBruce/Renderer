@@ -1,0 +1,59 @@
+# Renderer
+
+A real-time renderer built from scratch in **C++17 / OpenGL 3.3 / GLSL**.
+
+This is a learning-in-public project to explore real-time rendering techniques.
+Dependencies (GLFW, GLAD, glm) are fetched automatically by CMake — no manual
+setup required.
+
+## Build (Windows)
+
+### Visual Studio 2022 (MSVC) — default
+
+```sh
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+./build/bin/Release/renderer.exe
+```
+
+VS is a multi-config generator, so the config is chosen at build time
+(`--config Release` or `--config Debug`) and the binary lands under a
+matching subfolder (`build/bin/Release/`).
+
+### MinGW (GCC) — alternative
+
+```sh
+cmake -S . -B build -G "MinGW Makefiles"
+cmake --build build
+./build/bin/renderer.exe
+```
+
+Use a separate build directory if you want both toolchains side by side
+(you cannot switch generators inside an existing build dir).
+
+> First configure downloads GLFW/GLAD/glm via CMake `FetchContent`, and GLAD
+> generates its loader at build time using Python — make sure `jinja2` is
+> installed (`python -m pip install jinja2`).
+
+Press **Esc** to quit.
+
+## Roadmap
+
+- [x] **Stage 1** — Windowing, GLAD loader, VAO/VBO, shader pipeline, MVP
+  transforms, depth testing, Blinn-Phong lit spinning cube.
+- [ ] **Stage 2** — Model loading (Assimp/tinyobj), textures, normal mapping,
+  free-fly camera, multiple lights.
+- [ ] **Stage 3** — Shadow mapping.
+- [ ] **Stage 4** — PBR materials + image-based lighting (IBL).
+- [ ] **Stage 5** — Deferred shading, HDR + bloom post-processing.
+
+## Tech
+
+| Area | Choice |
+|------|--------|
+| Language | C++17 |
+| Graphics API | OpenGL 3.3 core |
+| Windowing/Input | GLFW |
+| GL loader | GLAD2 |
+| Math | glm |
+| Build | CMake (FetchContent) |
