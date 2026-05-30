@@ -49,6 +49,7 @@ add_executable(renderer
   src/shader.cpp
   src/mesh.cpp
   src/model_loader.cpp
+  src/shadow_map.cpp
 )
 
 target_link_libraries(renderer PRIVATE glfw glm::glm glad_gl_core_33 tinyobjloader)

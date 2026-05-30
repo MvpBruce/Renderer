@@ -107,6 +107,18 @@ Mesh makeCube() {
     return Mesh(verts, indices);
 }
 
+Mesh makePlane(float size, float uvTiles) {
+    float h = size * 0.5f;
+    std::vector<Vertex> verts = {
+        {{-h, 0.0f, -h}, {0, 1, 0}, {0.0f, 0.0f}},
+        {{-h, 0.0f, h}, {0, 1, 0}, {0.0f, uvTiles}},
+        {{h, 0.0f, h}, {0, 1, 0}, {uvTiles, uvTiles}},
+        {{h, 0.0f, -h}, {0, 1, 0}, {uvTiles, 0.0f}},
+    };
+    std::vector<unsigned int> indices = {0, 1, 2, 0, 2, 3};
+    return Mesh(verts, indices);
+}
+
 GLuint makeCheckerTexture() {
     const int N = 256;
     const int cell = 32;

@@ -6,10 +6,12 @@ layout (location = 2) in vec2 aUV;
 uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProjection;
+uniform mat4 uLightSpaceMatrix;
 
 out vec3 vNormal;
 out vec3 vFragPos;
 out vec2 vUV;
+out vec4 vFragPosLightSpace;
 
 void main()
 {
@@ -17,5 +19,6 @@ void main()
     vFragPos = worldPos.xyz;
     vNormal = mat3(transpose(inverse(uModel))) * aNormal;
     vUV = aUV;
+    vFragPosLightSpace = uLightSpaceMatrix * worldPos;
     gl_Position = uProjection * uView * worldPos;
 }

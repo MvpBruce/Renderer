@@ -52,7 +52,9 @@ Use a separate build directory if you want both toolchains side by side
   (UV sphere / cube), OBJ model loading (tinyobjloader), textured surfaces
   (UVs + sampler), a first-person fly camera, and multiple lights
   (1 directional + 3 orbiting point lights with distance attenuation).
-- [ ] **Stage 3** — Shadow mapping.
+- [x] **Stage 3** — Directional shadow mapping: a depth-only pass renders the
+  scene from the light into a depth FBO, and the main pass samples it with 3x3
+  PCF and slope-scaled bias for soft, acne-free shadows on a ground plane.
 - [ ] **Stage 4** — PBR materials + image-based lighting (IBL).
 - [ ] **Stage 5** — Deferred shading, HDR + bloom post-processing.
 

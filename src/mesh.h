@@ -32,6 +32,9 @@ private:
 // Procedural geometry (no asset files required).
 Mesh makeUVSphere(int stacks = 32, int slices = 64, float radius = 1.0f);
 Mesh makeCube();
+// A flat ground plane on the XZ axis (normal +Y), centered at the origin.
+// `uvTiles` repeats the texture across the surface.
+Mesh makePlane(float size = 20.0f, float uvTiles = 10.0f);
 
 // Generates an 8x8 checkerboard RGB texture; returns the GL texture id.
 GLuint makeCheckerTexture();
