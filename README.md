@@ -35,14 +35,23 @@ Use a separate build directory if you want both toolchains side by side
 > generates its loader at build time using Python — make sure `jinja2` is
 > installed (`python -m pip install jinja2`).
 
-Press **Esc** to quit.
+### Run
+
+```sh
+./build/bin/Release/renderer.exe                 # procedural UV sphere
+./build/bin/Release/renderer.exe path/to/model.obj   # load an OBJ
+```
+
+**Controls:** `WASD` move, `Q`/`E` down/up, mouse to look, `Esc` to quit.
 
 ## Roadmap
 
 - [x] **Stage 1** — Windowing, GLAD loader, VAO/VBO, shader pipeline, MVP
   transforms, depth testing, Blinn-Phong lit spinning cube.
-- [ ] **Stage 2** — Model loading (Assimp/tinyobj), textures, normal mapping,
-  free-fly camera, multiple lights.
+- [x] **Stage 2** — Indexed `Mesh` abstraction, procedural geometry
+  (UV sphere / cube), OBJ model loading (tinyobjloader), textured surfaces
+  (UVs + sampler), a first-person fly camera, and multiple lights
+  (1 directional + 3 orbiting point lights with distance attenuation).
 - [ ] **Stage 3** — Shadow mapping.
 - [ ] **Stage 4** — PBR materials + image-based lighting (IBL).
 - [ ] **Stage 5** — Deferred shading, HDR + bloom post-processing.
@@ -56,4 +65,5 @@ Press **Esc** to quit.
 | Windowing/Input | GLFW |
 | GL loader | GLAD2 |
 | Math | glm |
+| Model loading | tinyobjloader |
 | Build | CMake (FetchContent) |

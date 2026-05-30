@@ -1,98 +1,75 @@
-// Renderer — OpenGL 3.3 core. Stage 1: a spinning, lit cube.
-// Demonstrates: GLFW context, GLAD loading, VAO/VBO, shader compile/link,
-// MVP transforms (glm), depth testing, and Blinn-Phong lighting.
+// Renderer — Stage 2: fly camera, textured meshes, multiple lights, and
+// optional OBJ model loading.
+//
+// Usage:  renderer [path/to/model.obj]
+//   No argument -> renders a procedural UV sphere with a checker texture.
+//
+// Controls: WASD move, Q/E down/up, mouse look, Esc quit.
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
 
 #include <cstdio>
-#include <fstream>
-#include <sstream>
+#include <memory>
 #include <string>
+
+#include "camera.h"
+#include "mesh.h"
+#include "model_loader.h"
+#include "shader.h"
 
 namespace {
 
-constexpr int kWidth = 1280;
-constexpr int kHeight = 720;
+int gWidth = 1280;
+int gHeight = 720;
+Camera gCamera(glm::vec3(0.0f, 0.0f, 4.0f));
 
-std::string readFile(const std::string& path) {
-    std::ifstream f(path);
-    if (!f) {
-        std::fprintf(stderr, "Failed to open file: %s\n", path.c_str());
-        return {};
-    }
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-
-GLuint compileShader(GLenum type, const std::string& src) {
-    GLuint shader = glCreateShader(type);
-    const char* c = src.c_str();
-    glShaderSource(shader, 1, &c, nullptr);
-    glCompileShader(shader);
-    GLint ok = 0;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        std::fprintf(stderr, "Shader compile error:\n%s\n", log);
-    }
-    return shader;
-}
-
-GLuint makeProgram(const std::string& vertPath, const std::string& fragPath) {
-    GLuint vs = compileShader(GL_VERTEX_SHADER, readFile(vertPath));
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, readFile(fragPath));
-    GLuint prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glLinkProgram(prog);
-    GLint ok = 0;
-    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetProgramInfoLog(prog, sizeof(log), nullptr, log);
-        std::fprintf(stderr, "Program link error:\n%s\n", log);
-    }
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    return prog;
-}
+float gLastX = gWidth / 2.0f;
+float gLastY = gHeight / 2.0f;
+bool gFirstMouse = true;
 
 void framebufferSizeCallback(GLFWwindow*, int w, int h) {
+    gWidth = w;
+    gHeight = h;
     glViewport(0, 0, w, h);
 }
 
-// 36 vertices (6 faces * 2 tris * 3), each: position(3) + normal(3).
-const float kCubeVertices[] = {
-    // back face (-Z)
-    -0.5f,-0.5f,-0.5f,  0,0,-1,   0.5f, 0.5f,-0.5f,  0,0,-1,   0.5f,-0.5f,-0.5f,  0,0,-1,
-     0.5f, 0.5f,-0.5f,  0,0,-1,  -0.5f,-0.5f,-0.5f,  0,0,-1,  -0.5f, 0.5f,-0.5f,  0,0,-1,
-    // front face (+Z)
-    -0.5f,-0.5f, 0.5f,  0,0, 1,   0.5f,-0.5f, 0.5f,  0,0, 1,   0.5f, 0.5f, 0.5f,  0,0, 1,
-     0.5f, 0.5f, 0.5f,  0,0, 1,  -0.5f, 0.5f, 0.5f,  0,0, 1,  -0.5f,-0.5f, 0.5f,  0,0, 1,
-    // left face (-X)
-    -0.5f, 0.5f, 0.5f, -1,0,0,  -0.5f, 0.5f,-0.5f, -1,0,0,  -0.5f,-0.5f,-0.5f, -1,0,0,
-    -0.5f,-0.5f,-0.5f, -1,0,0,  -0.5f,-0.5f, 0.5f, -1,0,0,  -0.5f, 0.5f, 0.5f, -1,0,0,
-    // right face (+X)
-     0.5f, 0.5f, 0.5f,  1,0,0,   0.5f,-0.5f,-0.5f,  1,0,0,   0.5f, 0.5f,-0.5f,  1,0,0,
-     0.5f,-0.5f,-0.5f,  1,0,0,   0.5f, 0.5f, 0.5f,  1,0,0,   0.5f,-0.5f, 0.5f,  1,0,0,
-    // bottom face (-Y)
-    -0.5f,-0.5f,-0.5f,  0,-1,0,   0.5f,-0.5f,-0.5f,  0,-1,0,   0.5f,-0.5f, 0.5f,  0,-1,0,
-     0.5f,-0.5f, 0.5f,  0,-1,0,  -0.5f,-0.5f, 0.5f,  0,-1,0,  -0.5f,-0.5f,-0.5f,  0,-1,0,
-    // top face (+Y)
-    -0.5f, 0.5f,-0.5f,  0,1,0,   0.5f, 0.5f, 0.5f,  0,1,0,   0.5f, 0.5f,-0.5f,  0,1,0,
-     0.5f, 0.5f, 0.5f,  0,1,0,  -0.5f, 0.5f,-0.5f,  0,1,0,  -0.5f, 0.5f, 0.5f,  0,1,0,
-};
+void mouseCallback(GLFWwindow*, double xpos, double ypos) {
+    if (gFirstMouse) {
+        gLastX = (float)xpos;
+        gLastY = (float)ypos;
+        gFirstMouse = false;
+    }
+    float dx = (float)xpos - gLastX;
+    float dy = gLastY - (float)ypos;  // reversed: y goes bottom->top
+    gLastX = (float)xpos;
+    gLastY = (float)ypos;
+    gCamera.processMouse(dx, dy);
+}
+
+void processInput(GLFWwindow* w, float dt) {
+    if (glfwGetKey(w, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+        glfwSetWindowShouldClose(w, true);
+    if (glfwGetKey(w, GLFW_KEY_W) == GLFW_PRESS)
+        gCamera.processKeyboard(Camera::Move::Forward, dt);
+    if (glfwGetKey(w, GLFW_KEY_S) == GLFW_PRESS)
+        gCamera.processKeyboard(Camera::Move::Backward, dt);
+    if (glfwGetKey(w, GLFW_KEY_A) == GLFW_PRESS)
+        gCamera.processKeyboard(Camera::Move::Left, dt);
+    if (glfwGetKey(w, GLFW_KEY_D) == GLFW_PRESS)
+        gCamera.processKeyboard(Camera::Move::Right, dt);
+    if (glfwGetKey(w, GLFW_KEY_E) == GLFW_PRESS)
+        gCamera.processKeyboard(Camera::Move::Up, dt);
+    if (glfwGetKey(w, GLFW_KEY_Q) == GLFW_PRESS)
+        gCamera.processKeyboard(Camera::Move::Down, dt);
+}
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     if (!glfwInit()) {
         std::fprintf(stderr, "Failed to init GLFW\n");
         return -1;
@@ -102,7 +79,7 @@ int main() {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
     GLFWwindow* window =
-        glfwCreateWindow(kWidth, kHeight, "Renderer", nullptr, nullptr);
+        glfwCreateWindow(gWidth, gHeight, "Renderer", nullptr, nullptr);
     if (!window) {
         std::fprintf(stderr, "Failed to create window\n");
         glfwTerminate();
@@ -110,81 +87,99 @@ int main() {
     }
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
+    glfwSetCursorPosCallback(window, mouseCallback);
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
     if (!gladLoadGL(glfwGetProcAddress)) {
         std::fprintf(stderr, "Failed to load OpenGL via GLAD\n");
         return -1;
     }
     std::printf("OpenGL %s\n", glGetString(GL_VERSION));
-
     glEnable(GL_DEPTH_TEST);
 
-    GLuint vao, vbo;
-    glGenVertexArrays(1, &vao);
-    glGenBuffers(1, &vbo);
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(kCubeVertices), kCubeVertices,
-                 GL_STATIC_DRAW);
-    // position
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
-                          (void*)0);
-    glEnableVertexAttribArray(0);
-    // normal
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
-                          (void*)(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
+    Shader shader(std::string(SHADER_DIR) + "/basic.vert",
+                  std::string(SHADER_DIR) + "/basic.frag");
 
-    GLuint program =
-        makeProgram(std::string(SHADER_DIR) + "/basic.vert",
-                    std::string(SHADER_DIR) + "/basic.frag");
+    // Either load an OBJ from argv[1], or fall back to a procedural sphere.
+    std::unique_ptr<Mesh> mesh;
+    if (argc > 1) {
+        mesh = loadOBJ(argv[1]);
+    }
+    if (!mesh) {
+        mesh = std::make_unique<Mesh>(makeUVSphere());
+        std::printf("Rendering procedural UV sphere.\n");
+    }
 
-    const glm::vec3 lightPos(1.5f, 2.0f, 2.0f);
-    const glm::vec3 viewPos(0.0f, 0.0f, 4.0f);
+    GLuint texture = makeCheckerTexture();
 
+    // Lights
+    const glm::vec3 dirLightDir = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.5f));
+    const glm::vec3 dirLightColor(0.45f);
+
+    struct PointLight {
+        glm::vec3 position, color;
+    };
+    PointLight points[3] = {
+        {{2.0f, 1.0f, 2.0f}, {0.9f, 0.2f, 0.2f}},
+        {{-2.0f, 1.5f, 1.0f}, {0.2f, 0.4f, 0.9f}},
+        {{0.0f, -2.0f, 2.0f}, {0.2f, 0.9f, 0.3f}},
+    };
+
+    float lastFrame = 0.0f;
     while (!glfwWindowShouldClose(window)) {
-        if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
-            glfwSetWindowShouldClose(window, true);
+        float now = (float)glfwGetTime();
+        float dt = now - lastFrame;
+        lastFrame = now;
 
-        glClearColor(0.07f, 0.08f, 0.10f, 1.0f);
+        processInput(window, dt);
+
+        glClearColor(0.05f, 0.06f, 0.08f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        glUseProgram(program);
+        shader.use();
 
-        float t = (float)glfwGetTime();
-        glm::mat4 model = glm::rotate(glm::mat4(1.0f), t * 0.8f,
-                                      glm::normalize(glm::vec3(0.5f, 1.0f, 0.3f)));
-        glm::mat4 view =
-            glm::lookAt(viewPos, glm::vec3(0.0f), glm::vec3(0, 1, 0));
+        glm::mat4 model(1.0f);
+        glm::mat4 view = gCamera.viewMatrix();
+        glm::mat4 proj = glm::perspective(glm::radians(45.0f),
+                                          (float)gWidth / (float)gHeight, 0.1f,
+                                          100.0f);
+        shader.setMat4("uModel", model);
+        shader.setMat4("uView", view);
+        shader.setMat4("uProjection", proj);
+        shader.setVec3("uViewPos", gCamera.position());
 
-        int fbw, fbh;
-        glfwGetFramebufferSize(window, &fbw, &fbh);
-        glm::mat4 proj = glm::perspective(
-            glm::radians(45.0f), (float)fbw / (float)fbh, 0.1f, 100.0f);
+        shader.setVec3("uDirLight.direction", dirLightDir);
+        shader.setVec3("uDirLight.color", dirLightColor);
 
-        glUniformMatrix4fv(glGetUniformLocation(program, "uModel"), 1, GL_FALSE,
-                           glm::value_ptr(model));
-        glUniformMatrix4fv(glGetUniformLocation(program, "uView"), 1, GL_FALSE,
-                           glm::value_ptr(view));
-        glUniformMatrix4fv(glGetUniformLocation(program, "uProjection"), 1,
-                           GL_FALSE, glm::value_ptr(proj));
-        glUniform3fv(glGetUniformLocation(program, "uLightPos"), 1,
-                     glm::value_ptr(lightPos));
-        glUniform3fv(glGetUniformLocation(program, "uViewPos"), 1,
-                     glm::value_ptr(viewPos));
-        glUniform3f(glGetUniformLocation(program, "uObjectColor"), 0.85f, 0.45f,
-                    0.25f);
+        shader.setInt("uNumPointLights", 3);
+        for (int i = 0; i < 3; ++i) {
+            std::string p = "uPointLights[" + std::to_string(i) + "].";
+            // Make the point lights orbit so the lighting is obviously dynamic.
+            glm::vec3 pos = points[i].position;
+            float a = now * 0.6f + i * 2.094f;
+            pos = glm::vec3(pos.x * cos(a) - pos.z * sin(a), pos.y,
+                            pos.x * sin(a) + pos.z * cos(a));
+            shader.setVec3(p + "position", pos);
+            shader.setVec3(p + "color", points[i].color);
+            shader.setFloat(p + "constant", 1.0f);
+            shader.setFloat(p + "linear", 0.09f);
+            shader.setFloat(p + "quadratic", 0.032f);
+        }
 
-        glBindVertexArray(vao);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        shader.setFloat("uSpecularStrength", 0.5f);
+        shader.setFloat("uShininess", 64.0f);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        shader.setInt("uAlbedo", 0);
+
+        mesh->draw();
 
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
-    glDeleteVertexArrays(1, &vao);
-    glDeleteBuffers(1, &vbo);
-    glDeleteProgram(program);
+    glDeleteTextures(1, &texture);
     glfwTerminate();
     return 0;
 }

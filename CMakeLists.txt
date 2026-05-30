@@ -32,16 +32,26 @@ FetchContent_Declare(
   SOURCE_SUBDIR cmake
 )
 
-FetchContent_MakeAvailable(glfw glm glad)
+# ---- tinyobjloader (OBJ model loading) ----
+FetchContent_Declare(
+  tinyobjloader
+  GIT_REPOSITORY https://github.com/tinyobjloader/tinyobjloader.git
+  GIT_TAG v2.0.0rc13
+)
+
+FetchContent_MakeAvailable(glfw glm glad tinyobjloader)
 
 # Generate a GL 3.3 core loader target named "glad_gl_core_33"
 glad_add_library(glad_gl_core_33 STATIC API gl:core=3.3)
 
 add_executable(renderer
   src/main.cpp
+  src/shader.cpp
+  src/mesh.cpp
+  src/model_loader.cpp
 )
 
-target_link_libraries(renderer PRIVATE glfw glm::glm glad_gl_core_33)
+target_link_libraries(renderer PRIVATE glfw glm::glm glad_gl_core_33 tinyobjloader)
 
 # MSVC: treat source files as UTF-8 (avoids C4819 on non-Latin code pages).
 if(MSVC)
