@@ -59,8 +59,12 @@ Use a separate build directory if you want both toolchains side by side
   (GGX normal distribution, Smith geometry, Fresnel-Schlick) with the
   metallic-roughness workflow, ACES HDR tone mapping, and gamma correction.
   Default scene is the classic metallic/roughness sphere grid.
-- [ ] **Stage 4b** — Image-based lighting (IBL): HDR environment map, irradiance
-  convolution, prefiltered specular, BRDF LUT.
+- [x] **Stage 4b** — Image-based lighting: a procedural HDR sky is captured into
+  an environment cubemap, then baked into a diffuse irradiance map, a
+  roughness-mipped prefiltered specular map, and a BRDF integration LUT
+  (split-sum approximation). The PBR ambient term and a tone-mapped skybox both
+  sample these. (Swapping the procedural sky for a loaded `.hdr` is a localized
+  change to the capture step.)
 - [ ] **Stage 5** — Deferred shading, HDR + bloom post-processing.
 
 ## Tech

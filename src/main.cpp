@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "camera.h"
+#include "ibl.h"
 #include "mesh.h"
 #include "model_loader.h"
 #include "shader.h"
@@ -105,6 +106,7 @@ int main(int argc, char** argv) {
     }
     std::printf("OpenGL %s\n", glGetString(GL_VERSION));
     glEnable(GL_DEPTH_TEST);
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
     Shader pbr(std::string(SHADER_DIR) + "/pbr.vert",
                std::string(SHADER_DIR) + "/pbr.frag");
@@ -146,6 +148,11 @@ int main(int argc, char** argv) {
     const glm::vec3 dirLightDir =
         glm::normalize(glm::vec3(-0.4f, -1.0f, -0.5f));
     const glm::vec3 dirLightColor(3.0f);
+
+    // Bake image-based lighting from a procedural sky (sun = -light dir).
+    std::printf("Baking IBL...\n");
+    IBL ibl(SHADER_DIR, -dirLightDir);
+    std::printf("IBL ready.\n");
 
     struct PointLight {
         glm::vec3 position, color;
@@ -252,7 +259,18 @@ int main(int argc, char** argv) {
         shadowMap.bindDepthTexture(GL_TEXTURE1);
         pbr.setInt("uShadowMap", 1);
 
+        // Image-based lighting maps on units 2/3/4.
+        ibl.bindForPBR(GL_TEXTURE2, GL_TEXTURE3, GL_TEXTURE4);
+        pbr.setInt("uIrradianceMap", 2);
+        pbr.setInt("uPrefilterMap", 3);
+        pbr.setInt("uBrdfLUT", 4);
+        pbr.setFloat("uMaxReflectionLod", ibl.maxReflectionLod());
+        pbr.setInt("uUseIBL", 1);
+
         renderScene(pbr, /*setMaterial=*/true);
+
+        // Environment background (drawn last, depth = far plane).
+        ibl.renderSkybox(view, proj);
 
         glfwSwapBuffers(window);
         glfwPollEvents();

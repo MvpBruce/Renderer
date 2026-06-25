@@ -26,6 +26,13 @@ uniform int uNumPointLights;
 uniform vec3 uViewPos;
 uniform sampler2D uShadowMap;
 
+// Image-based lighting (Stage 4b)
+uniform samplerCube uIrradianceMap;
+uniform samplerCube uPrefilterMap;
+uniform sampler2D uBrdfLUT;
+uniform float uMaxReflectionLod;
+uniform int uUseIBL;
+
 // Material (metallic-roughness workflow)
 uniform vec3 uAlbedo;
 uniform float uMetallic;
@@ -61,6 +68,13 @@ float geometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
 vec3 fresnelSchlick(float cosTheta, vec3 F0)
 {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+// Roughness-aware Fresnel for the ambient/IBL term.
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
+{
+    vec3 r = max(vec3(1.0 - roughness), F0);
+    return F0 + (r - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
 float shadowFactor(vec4 fragPosLightSpace, vec3 N, vec3 L)
@@ -128,8 +142,29 @@ void main()
         Lo += brdfContribution(N, V, L, radiance, albedo, F0);
     }
 
-    // Simple ambient term (placeholder until image-based lighting in Stage 4b).
-    vec3 ambient = vec3(0.03) * albedo * uAO;
+    // Ambient term: image-based lighting when available, else a flat fallback.
+    vec3 ambient;
+    if (uUseIBL == 1) {
+        vec3 F = fresnelSchlickRoughness(max(dot(N, V), 0.0), F0, uRoughness);
+        vec3 kS = F;
+        vec3 kD = (1.0 - kS) * (1.0 - uMetallic);
+
+        // Diffuse IBL
+        vec3 irradiance = texture(uIrradianceMap, N).rgb;
+        vec3 diffuse = irradiance * albedo;
+
+        // Specular IBL (split-sum: prefiltered env * BRDF LUT)
+        vec3 R = reflect(-V, N);
+        vec3 prefiltered =
+            textureLod(uPrefilterMap, R, uRoughness * uMaxReflectionLod).rgb;
+        vec2 brdf =
+            texture(uBrdfLUT, vec2(max(dot(N, V), 0.0), uRoughness)).rg;
+        vec3 specular = prefiltered * (F * brdf.x + brdf.y);
+
+        ambient = (kD * diffuse + specular) * uAO;
+    } else {
+        ambient = vec3(0.03) * albedo * uAO;
+    }
     vec3 color = ambient + Lo;
 
     // HDR tone mapping (ACES approximation) + gamma correction.
