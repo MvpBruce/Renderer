@@ -1,9 +1,10 @@
-// Renderer — Stage 3: directional shadow mapping (depth pass + PCF), on top of
-// the Stage 2 fly camera, textures, and multiple lights.
+// Renderer — Stage 4a: Cook-Torrance PBR (metallic-roughness workflow) with
+// HDR tone mapping + gamma, on top of the Stage 3 shadow mapping.
+//
+// The default scene is the classic PBR demo grid: rows vary metallic, columns
+// vary roughness. Pass an OBJ to render it instead of the grid.
 //
 // Usage:  renderer [path/to/model.obj]
-//   No argument -> renders a procedural UV sphere above a ground plane.
-//
 // Controls: WASD move, Q/E down/up, mouse look, Esc quit.
 
 #include <glad/gl.h>
@@ -13,9 +14,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cstdio>
-#include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "camera.h"
 #include "mesh.h"
@@ -27,7 +28,7 @@ namespace {
 
 int gWidth = 1280;
 int gHeight = 720;
-Camera gCamera(glm::vec3(0.0f, 2.5f, 6.0f));
+Camera gCamera(glm::vec3(0.0f, 3.0f, 11.0f));
 
 float gLastX = gWidth / 2.0f;
 float gLastY = gHeight / 2.0f;
@@ -46,7 +47,7 @@ void mouseCallback(GLFWwindow*, double xpos, double ypos) {
         gFirstMouse = false;
     }
     float dx = (float)xpos - gLastX;
-    float dy = gLastY - (float)ypos;  // reversed: y goes bottom->top
+    float dy = gLastY - (float)ypos;
     gLastX = (float)xpos;
     gLastY = (float)ypos;
     gCamera.processMouse(dx, dy);
@@ -68,6 +69,12 @@ void processInput(GLFWwindow* w, float dt) {
     if (glfwGetKey(w, GLFW_KEY_Q) == GLFW_PRESS)
         gCamera.processKeyboard(Camera::Move::Down, dt);
 }
+
+struct Sphere {
+    glm::mat4 model;
+    float metallic;
+    float roughness;
+};
 
 }  // namespace
 
@@ -99,48 +106,93 @@ int main(int argc, char** argv) {
     std::printf("OpenGL %s\n", glGetString(GL_VERSION));
     glEnable(GL_DEPTH_TEST);
 
-    Shader shader(std::string(SHADER_DIR) + "/basic.vert",
-                  std::string(SHADER_DIR) + "/basic.frag");
+    Shader pbr(std::string(SHADER_DIR) + "/pbr.vert",
+               std::string(SHADER_DIR) + "/pbr.frag");
     Shader depthShader(std::string(SHADER_DIR) + "/depth.vert",
                        std::string(SHADER_DIR) + "/depth.frag");
 
-    // The shadow-caster object: an OBJ if given, else a procedural sphere.
-    std::unique_ptr<Mesh> object;
-    if (argc > 1) object = loadOBJ(argv[1]);
-    if (!object) {
-        object = std::make_unique<Mesh>(makeUVSphere());
-        std::printf("Rendering procedural UV sphere.\n");
-    }
-    Mesh ground = makePlane(20.0f, 10.0f);
-
-    GLuint texture = makeCheckerTexture();
+    Mesh sphere = makeUVSphere(48, 96, 1.0f);
+    Mesh ground = makePlane(30.0f, 12.0f);
+    GLuint checker = makeCheckerTexture();
     ShadowMap shadowMap(2048);
 
-    // Transforms for the two scene objects (reused by both passes).
-    const glm::vec3 objectCenter(0.0f, 1.5f, 0.0f);
-    glm::mat4 objectModel = glm::translate(glm::mat4(1.0f), objectCenter);
-    glm::mat4 groundModel(1.0f);
+    // Optional custom model (replaces the sphere grid).
+    std::unique_ptr<Mesh> customModel;
+    if (argc > 1) customModel = loadOBJ(argv[1]);
 
-    // Draws the whole scene with whatever shader is bound (sets uModel only).
-    auto renderScene = [&](Shader& s) {
-        s.setMat4("uModel", groundModel);
-        ground.draw();
-        s.setMat4("uModel", objectModel);
-        object->draw();
-    };
+    // Build the metallic/roughness demo grid.
+    const int rows = 5;     // metallic 0 -> 1
+    const int cols = 7;     // roughness ~0 -> 1
+    const float spacing = 1.4f;
+    const float sphereScale = 0.55f;
+    std::vector<Sphere> spheres;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            float x = (c - (cols - 1) * 0.5f) * spacing;
+            float y = sphereScale + r * spacing;  // stack upward off the ground
+            glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, 0.0f));
+            m = glm::scale(m, glm::vec3(sphereScale));
+            spheres.push_back(
+                {m, (float)r / (rows - 1),
+                 glm::clamp((float)c / (cols - 1), 0.05f, 1.0f)});
+        }
+    }
 
-    // Directional light + its orthographic light-space matrix.
+    const glm::vec3 sceneCenter(0.0f, rows * spacing * 0.5f, 0.0f);
+    const glm::vec3 sphereAlbedo(0.62f, 0.12f, 0.12f);
+    const glm::vec3 groundAlbedo(0.85f);
+
+    // Lights
     const glm::vec3 dirLightDir =
         glm::normalize(glm::vec3(-0.4f, -1.0f, -0.5f));
-    const glm::vec3 dirLightColor(0.6f);
+    const glm::vec3 dirLightColor(3.0f);
 
     struct PointLight {
         glm::vec3 position, color;
     };
     PointLight points[3] = {
-        {{2.0f, 2.0f, 2.0f}, {0.9f, 0.2f, 0.2f}},
-        {{-2.0f, 2.5f, 1.0f}, {0.2f, 0.4f, 0.9f}},
-        {{0.0f, 2.0f, -2.0f}, {0.2f, 0.9f, 0.3f}},
+        {{4.0f, 5.0f, 5.0f}, {180.0f, 60.0f, 60.0f}},
+        {{-5.0f, 6.0f, 4.0f}, {50.0f, 90.0f, 180.0f}},
+        {{0.0f, 7.0f, -5.0f}, {60.0f, 180.0f, 80.0f}},
+    };
+
+    // Renders the whole scene with `s`; setMaterial applies PBR params per draw.
+    auto renderScene = [&](Shader& s, bool setMaterial) {
+        // Ground
+        s.setMat4("uModel", glm::mat4(1.0f));
+        if (setMaterial) {
+            s.setVec3("uAlbedo", groundAlbedo);
+            s.setFloat("uMetallic", 0.0f);
+            s.setFloat("uRoughness", 0.95f);
+            s.setFloat("uAO", 1.0f);
+            s.setInt("uUseAlbedoTex", 1);
+        }
+        ground.draw();
+
+        if (setMaterial) s.setInt("uUseAlbedoTex", 0);
+
+        if (customModel) {
+            glm::mat4 m = glm::translate(glm::mat4(1.0f), sceneCenter);
+            s.setMat4("uModel", m);
+            if (setMaterial) {
+                s.setVec3("uAlbedo", sphereAlbedo);
+                s.setFloat("uMetallic", 0.1f);
+                s.setFloat("uRoughness", 0.45f);
+                s.setFloat("uAO", 1.0f);
+            }
+            customModel->draw();
+        } else {
+            for (const auto& sp : spheres) {
+                s.setMat4("uModel", sp.model);
+                if (setMaterial) {
+                    s.setVec3("uAlbedo", sphereAlbedo);
+                    s.setFloat("uMetallic", sp.metallic);
+                    s.setFloat("uRoughness", sp.roughness);
+                    s.setFloat("uAO", 1.0f);
+                }
+                sphere.draw();
+            }
+        }
     };
 
     float lastFrame = 0.0f;
@@ -150,75 +202,63 @@ int main(int argc, char** argv) {
         lastFrame = now;
         processInput(window, dt);
 
-        // Build the light-space matrix (ortho frustum aimed at the scene).
-        glm::vec3 lightPos = objectCenter - dirLightDir * 12.0f;
+        // Light-space matrix sized to the scene.
+        glm::vec3 lightPos = sceneCenter - dirLightDir * 20.0f;
         glm::mat4 lightView =
-            glm::lookAt(lightPos, objectCenter, glm::vec3(0, 1, 0));
+            glm::lookAt(lightPos, sceneCenter, glm::vec3(0, 1, 0));
         glm::mat4 lightProj =
-            glm::ortho(-12.0f, 12.0f, -12.0f, 12.0f, 1.0f, 30.0f);
+            glm::ortho(-12.0f, 12.0f, -12.0f, 12.0f, 1.0f, 45.0f);
         glm::mat4 lightSpaceMatrix = lightProj * lightView;
 
-        // ---- Pass 1: render scene depth from the light's POV ----
+        // ---- Pass 1: depth from the light ----
         depthShader.use();
         depthShader.setMat4("uLightSpaceMatrix", lightSpaceMatrix);
         shadowMap.bindForWriting();
-        // Cull front faces during the depth pass to reduce peter-panning.
         glEnable(GL_CULL_FACE);
         glCullFace(GL_FRONT);
-        renderScene(depthShader);
+        renderScene(depthShader, /*setMaterial=*/false);
         glCullFace(GL_BACK);
         glDisable(GL_CULL_FACE);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-        // ---- Pass 2: shaded render from the camera, sampling the shadow map ----
+        // ---- Pass 2: shaded PBR render ----
         glViewport(0, 0, gWidth, gHeight);
-        glClearColor(0.05f, 0.06f, 0.08f, 1.0f);
+        glClearColor(0.02f, 0.03f, 0.05f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        shader.use();
+        pbr.use();
         glm::mat4 view = gCamera.viewMatrix();
         glm::mat4 proj = glm::perspective(glm::radians(45.0f),
                                           (float)gWidth / (float)gHeight, 0.1f,
                                           100.0f);
-        shader.setMat4("uView", view);
-        shader.setMat4("uProjection", proj);
-        shader.setMat4("uLightSpaceMatrix", lightSpaceMatrix);
-        shader.setVec3("uViewPos", gCamera.position());
+        pbr.setMat4("uView", view);
+        pbr.setMat4("uProjection", proj);
+        pbr.setMat4("uLightSpaceMatrix", lightSpaceMatrix);
+        pbr.setVec3("uViewPos", gCamera.position());
 
-        shader.setVec3("uDirLight.direction", dirLightDir);
-        shader.setVec3("uDirLight.color", dirLightColor);
+        pbr.setVec3("uDirLight.direction", dirLightDir);
+        pbr.setVec3("uDirLight.color", dirLightColor);
 
-        shader.setInt("uNumPointLights", 3);
+        pbr.setInt("uNumPointLights", 3);
         for (int i = 0; i < 3; ++i) {
             std::string p = "uPointLights[" + std::to_string(i) + "].";
-            glm::vec3 pos = points[i].position;
-            float a = now * 0.6f + i * 2.094f;
-            pos = glm::vec3(pos.x * cos(a) - pos.z * sin(a), pos.y,
-                            pos.x * sin(a) + pos.z * cos(a));
-            shader.setVec3(p + "position", pos);
-            shader.setVec3(p + "color", points[i].color);
-            shader.setFloat(p + "constant", 1.0f);
-            shader.setFloat(p + "linear", 0.09f);
-            shader.setFloat(p + "quadratic", 0.032f);
+            pbr.setVec3(p + "position", points[i].position);
+            pbr.setVec3(p + "color", points[i].color);
         }
 
-        shader.setFloat("uSpecularStrength", 0.5f);
-        shader.setFloat("uShininess", 64.0f);
-
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        shader.setInt("uAlbedo", 0);
-
+        glBindTexture(GL_TEXTURE_2D, checker);
+        pbr.setInt("uAlbedoTex", 0);
         shadowMap.bindDepthTexture(GL_TEXTURE1);
-        shader.setInt("uShadowMap", 1);
+        pbr.setInt("uShadowMap", 1);
 
-        renderScene(shader);
+        renderScene(pbr, /*setMaterial=*/true);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
-    glDeleteTextures(1, &texture);
+    glDeleteTextures(1, &checker);
     glfwTerminate();
     return 0;
 }

@@ -38,8 +38,8 @@ Use a separate build directory if you want both toolchains side by side
 ### Run
 
 ```sh
-./build/bin/Release/renderer.exe                 # procedural UV sphere
-./build/bin/Release/renderer.exe path/to/model.obj   # load an OBJ
+./build/bin/Release/renderer.exe                 # PBR metallic/roughness sphere grid
+./build/bin/Release/renderer.exe path/to/model.obj   # load an OBJ instead
 ```
 
 **Controls:** `WASD` move, `Q`/`E` down/up, mouse to look, `Esc` to quit.
@@ -55,7 +55,12 @@ Use a separate build directory if you want both toolchains side by side
 - [x] **Stage 3** — Directional shadow mapping: a depth-only pass renders the
   scene from the light into a depth FBO, and the main pass samples it with 3x3
   PCF and slope-scaled bias for soft, acne-free shadows on a ground plane.
-- [ ] **Stage 4** — PBR materials + image-based lighting (IBL).
+- [x] **Stage 4a** — Physically based rendering: Cook-Torrance BRDF
+  (GGX normal distribution, Smith geometry, Fresnel-Schlick) with the
+  metallic-roughness workflow, ACES HDR tone mapping, and gamma correction.
+  Default scene is the classic metallic/roughness sphere grid.
+- [ ] **Stage 4b** — Image-based lighting (IBL): HDR environment map, irradiance
+  convolution, prefiltered specular, BRDF LUT.
 - [ ] **Stage 5** — Deferred shading, HDR + bloom post-processing.
 
 ## Tech
