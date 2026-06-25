@@ -29,8 +29,10 @@ public:
                     GLenum brdfUnit) const;
 
     // Draws the environment as a background. Pass the camera view matrix;
-    // translation is stripped internally.
-    void renderSkybox(const glm::mat4& view, const glm::mat4& projection) const;
+    // translation is stripped internally. Set `tonemap` false to output linear
+    // HDR (for the bloom path).
+    void renderSkybox(const glm::mat4& view, const glm::mat4& projection,
+                      bool tonemap = true) const;
 
     float maxReflectionLod() const { return maxMipLevels_ - 1.0f; }
 

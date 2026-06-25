@@ -52,6 +52,7 @@ add_executable(renderer
   src/shadow_map.cpp
   src/ibl.cpp
   src/gbuffer.cpp
+  src/bloom.cpp
 )
 
 target_link_libraries(renderer PRIVATE glfw glm::glm glad_gl_core_33 tinyobjloader)

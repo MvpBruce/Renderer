@@ -214,13 +214,14 @@ void IBL::bindForPBR(GLenum irradianceUnit, GLenum prefilterUnit,
     glBindTexture(GL_TEXTURE_2D, brdfLUT_);
 }
 
-void IBL::renderSkybox(const glm::mat4& view,
-                       const glm::mat4& projection) const {
+void IBL::renderSkybox(const glm::mat4& view, const glm::mat4& projection,
+                       bool tonemap) const {
     skyboxShader_->use();
     // Strip translation so the skybox is centered on the camera.
     skyboxShader_->setMat4("uView", glm::mat4(glm::mat3(view)));
     skyboxShader_->setMat4("uProjection", projection);
     skyboxShader_->setInt("uEnvMap", 0);
+    skyboxShader_->setInt("uTonemap", tonemap ? 1 : 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_CUBE_MAP, envCubemap_);
 

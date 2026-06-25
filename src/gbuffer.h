@@ -22,9 +22,9 @@ public:
     void bindTextures(GLenum posUnit, GLenum normalUnit, GLenum albedoUnit,
                       GLenum materialUnit) const;
 
-    // Copy the G-buffer depth into the default framebuffer (so a forward skybox
-    // can be composited over the deferred result).
-    void blitDepthToScreen(int screenWidth, int screenHeight) const;
+    // Copy the G-buffer depth into a target framebuffer (so a forward skybox can
+    // be composited over the deferred result). `targetFBO` 0 = default screen.
+    void blitDepthTo(GLuint targetFBO, int targetWidth, int targetHeight) const;
 
     // Returns the texture for a debug view: 1=albedo, 2=normal, 3=position.
     GLuint debugTexture(int mode) const;

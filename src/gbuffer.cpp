@@ -75,10 +75,11 @@ void GBuffer::bindTextures(GLenum posUnit, GLenum normalUnit,
     glBindTexture(GL_TEXTURE_2D, gMaterial_);
 }
 
-void GBuffer::blitDepthToScreen(int screenWidth, int screenHeight) const {
+void GBuffer::blitDepthTo(GLuint targetFBO, int targetWidth,
+                          int targetHeight) const {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glBlitFramebuffer(0, 0, width_, height_, 0, 0, screenWidth, screenHeight,
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFBO);
+    glBlitFramebuffer(0, 0, width_, height_, 0, 0, targetWidth, targetHeight,
                       GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }

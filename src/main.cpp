@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "bloom.h"
 #include "camera.h"
 #include "gbuffer.h"
 #include "ibl.h"
@@ -81,6 +82,7 @@ void processInput(GLFWwindow* w, float dt) {
     if (glfwGetKey(w, GLFW_KEY_2) == GLFW_PRESS) gDebugMode = 2;
     if (glfwGetKey(w, GLFW_KEY_3) == GLFW_PRESS) gDebugMode = 3;
     if (glfwGetKey(w, GLFW_KEY_4) == GLFW_PRESS) gDebugMode = 4;
+    if (glfwGetKey(w, GLFW_KEY_5) == GLFW_PRESS) gDebugMode = 5;
 }
 
 struct Sphere {
@@ -119,7 +121,7 @@ int main(int argc, char** argv) {
     std::printf("OpenGL %s\n", glGetString(GL_VERSION));
     std::printf(
         "Render modes:  0=forward  1=albedo  2=normal  3=position  "
-        "4=deferred\n");
+        "4=deferred  5=deferred+bloom\n");
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
@@ -226,6 +228,7 @@ int main(int argc, char** argv) {
                        std::string(SHADER_DIR) + "/gbuffer_debug.frag");
     Shader deferredShader(std::string(SHADER_DIR) + "/brdf.vert",
                           std::string(SHADER_DIR) + "/deferred_lighting.frag");
+    Bloom bloom(SHADER_DIR, gWidth, gHeight);
 
     const float quadVerts[] = {-1.0f, 1.0f,  0.0f, 1.0f, -1.0f, -1.0f,
                                0.0f,  0.0f,  1.0f, 1.0f, 1.0f,  1.0f,
@@ -342,7 +345,11 @@ int main(int argc, char** argv) {
                 glBindVertexArray(0);
                 glEnable(GL_DEPTH_TEST);
             } else {
-                // Deferred shading: light the G-buffer in one fullscreen pass.
+                // Deferred shading. Mode 4 = direct to screen; mode 5 routes
+                // through the HDR buffer for bloom post-processing.
+                bool useBloom = (gDebugMode == 5);
+                if (useBloom) bloom.bindHDR();  // render the scene into HDR
+
                 deferredShader.use();
                 gbuffer.bindTextures(GL_TEXTURE0, GL_TEXTURE1, GL_TEXTURE2,
                                      GL_TEXTURE3);
@@ -371,6 +378,7 @@ int main(int argc, char** argv) {
                     deferredShader.setVec3(p + "position", points[i].position);
                     deferredShader.setVec3(p + "color", points[i].color);
                 }
+                deferredShader.setInt("uTonemap", useBloom ? 0 : 1);
 
                 glDisable(GL_DEPTH_TEST);
                 glBindVertexArray(quadVAO);
@@ -380,8 +388,16 @@ int main(int argc, char** argv) {
 
                 // Composite the environment over background pixels: bring the
                 // G-buffer depth across, then draw the skybox where depth = far.
-                gbuffer.blitDepthToScreen(gWidth, gHeight);
-                ibl.renderSkybox(view, proj);
+                GLuint sceneFBO = useBloom ? bloom.hdrFBO() : 0;
+                gbuffer.blitDepthTo(sceneFBO, gWidth, gHeight);
+                if (useBloom) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, bloom.hdrFBO());
+                    glViewport(0, 0, gWidth, gHeight);
+                }
+                ibl.renderSkybox(view, proj, /*tonemap=*/!useBloom);
+
+                // Post-process: extract bright, blur, composite + tone map.
+                if (useBloom) bloom.process(gWidth, gHeight);
             }
         }
 

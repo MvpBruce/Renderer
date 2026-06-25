@@ -30,6 +30,10 @@ uniform DirLight uDirLight;
 uniform PointLight uPointLights[MAX_POINT_LIGHTS];
 uniform int uNumPointLights;
 
+// 1 -> tone map + gamma here (direct to screen); 0 -> output linear HDR
+// (for the bloom post-processing path).
+uniform int uTonemap;
+
 float distributionGGX(vec3 N, vec3 H, float roughness) {
     float a = roughness * roughness;
     float a2 = a * a;
@@ -144,10 +148,12 @@ void main() {
 
     vec3 color = ambient + Lo;
 
-    // ACES tone map + gamma (matches the forward path).
-    color = (color * (2.51 * color + 0.03)) /
-            (color * (2.43 * color + 0.59) + 0.14);
-    color = pow(color, vec3(1.0 / 2.2));
+    if (uTonemap == 1) {
+        // ACES tone map + gamma (matches the forward path).
+        color = (color * (2.51 * color + 0.03)) /
+                (color * (2.43 * color + 0.59) + 0.14);
+        color = pow(color, vec3(1.0 / 2.2));
+    }
 
     FragColor = vec4(color, 1.0);
 }
