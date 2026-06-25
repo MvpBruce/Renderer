@@ -44,6 +44,10 @@ Use a separate build directory if you want both toolchains side by side
 
 **Controls:** `WASD` move, `Q`/`E` down/up, mouse to look, `Esc` to quit.
 
+**Render modes:** `0` forward · `1` G-buffer albedo · `2` normals ·
+`3` positions · `4` deferred shading. Modes `0` and `4` should look identical —
+that's the deferred-shading correctness check.
+
 ## Roadmap
 
 - [x] **Stage 1** — Windowing, GLAD loader, VAO/VBO, shader pipeline, MVP
@@ -65,7 +69,11 @@ Use a separate build directory if you want both toolchains side by side
   (split-sum approximation). The PBR ambient term and a tone-mapped skybox both
   sample these. (Swapping the procedural sky for a loaded `.hdr` is a localized
   change to the capture step.)
-- [ ] **Stage 5** — Deferred shading, HDR + bloom post-processing.
+- [~] **Stage 5** — Deferred shading: a geometry pass fills a 4-target G-buffer
+  (position, normal, albedo, metallic/roughness/ao); a fullscreen pass lights it
+  with the full PBR + IBL + shadow model, then composites the skybox via a depth
+  blit. Toggle render modes with number keys (see below). Bloom is next.
+- [ ] **Stage 6** — HDR bloom post-processing.
 
 ## Tech
 

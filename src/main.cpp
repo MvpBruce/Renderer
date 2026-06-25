@@ -74,11 +74,13 @@ void processInput(GLFWwindow* w, float dt) {
     if (glfwGetKey(w, GLFW_KEY_Q) == GLFW_PRESS)
         gCamera.processKeyboard(Camera::Move::Down, dt);
 
-    // G-buffer debug views (0 = normal forward render).
+    // Render modes: 0=forward, 1/2/3=G-buffer albedo/normal/position,
+    // 4=deferred shading.
     if (glfwGetKey(w, GLFW_KEY_0) == GLFW_PRESS) gDebugMode = 0;
     if (glfwGetKey(w, GLFW_KEY_1) == GLFW_PRESS) gDebugMode = 1;
     if (glfwGetKey(w, GLFW_KEY_2) == GLFW_PRESS) gDebugMode = 2;
     if (glfwGetKey(w, GLFW_KEY_3) == GLFW_PRESS) gDebugMode = 3;
+    if (glfwGetKey(w, GLFW_KEY_4) == GLFW_PRESS) gDebugMode = 4;
 }
 
 struct Sphere {
@@ -115,6 +117,9 @@ int main(int argc, char** argv) {
         return -1;
     }
     std::printf("OpenGL %s\n", glGetString(GL_VERSION));
+    std::printf(
+        "Render modes:  0=forward  1=albedo  2=normal  3=position  "
+        "4=deferred\n");
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
@@ -219,6 +224,8 @@ int main(int argc, char** argv) {
                          std::string(SHADER_DIR) + "/gbuffer.frag");
     Shader debugShader(std::string(SHADER_DIR) + "/brdf.vert",
                        std::string(SHADER_DIR) + "/gbuffer_debug.frag");
+    Shader deferredShader(std::string(SHADER_DIR) + "/brdf.vert",
+                          std::string(SHADER_DIR) + "/deferred_lighting.frag");
 
     const float quadVerts[] = {-1.0f, 1.0f,  0.0f, 1.0f, -1.0f, -1.0f,
                                0.0f,  0.0f,  1.0f, 1.0f, 1.0f,  1.0f,
@@ -321,16 +328,61 @@ int main(int argc, char** argv) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glViewport(0, 0, gWidth, gHeight);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            debugShader.use();
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, gbuffer.debugTexture(gDebugMode));
-            debugShader.setInt("uTex", 0);
-            debugShader.setInt("uMode", gDebugMode);
-            glDisable(GL_DEPTH_TEST);
-            glBindVertexArray(quadVAO);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-            glBindVertexArray(0);
-            glEnable(GL_DEPTH_TEST);
+
+            if (gDebugMode <= 3) {
+                // Visualize a single G-buffer target fullscreen.
+                debugShader.use();
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, gbuffer.debugTexture(gDebugMode));
+                debugShader.setInt("uTex", 0);
+                debugShader.setInt("uMode", gDebugMode);
+                glDisable(GL_DEPTH_TEST);
+                glBindVertexArray(quadVAO);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glBindVertexArray(0);
+                glEnable(GL_DEPTH_TEST);
+            } else {
+                // Deferred shading: light the G-buffer in one fullscreen pass.
+                deferredShader.use();
+                gbuffer.bindTextures(GL_TEXTURE0, GL_TEXTURE1, GL_TEXTURE2,
+                                     GL_TEXTURE3);
+                deferredShader.setInt("gPosition", 0);
+                deferredShader.setInt("gNormal", 1);
+                deferredShader.setInt("gAlbedo", 2);
+                deferredShader.setInt("gMaterial", 3);
+
+                shadowMap.bindDepthTexture(GL_TEXTURE4);
+                deferredShader.setInt("uShadowMap", 4);
+                deferredShader.setMat4("uLightSpaceMatrix", lightSpaceMatrix);
+
+                ibl.bindForPBR(GL_TEXTURE5, GL_TEXTURE6, GL_TEXTURE7);
+                deferredShader.setInt("uIrradianceMap", 5);
+                deferredShader.setInt("uPrefilterMap", 6);
+                deferredShader.setInt("uBrdfLUT", 7);
+                deferredShader.setFloat("uMaxReflectionLod",
+                                        ibl.maxReflectionLod());
+
+                deferredShader.setVec3("uViewPos", gCamera.position());
+                deferredShader.setVec3("uDirLight.direction", dirLightDir);
+                deferredShader.setVec3("uDirLight.color", dirLightColor);
+                deferredShader.setInt("uNumPointLights", 3);
+                for (int i = 0; i < 3; ++i) {
+                    std::string p = "uPointLights[" + std::to_string(i) + "].";
+                    deferredShader.setVec3(p + "position", points[i].position);
+                    deferredShader.setVec3(p + "color", points[i].color);
+                }
+
+                glDisable(GL_DEPTH_TEST);
+                glBindVertexArray(quadVAO);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glBindVertexArray(0);
+                glEnable(GL_DEPTH_TEST);
+
+                // Composite the environment over background pixels: bring the
+                // G-buffer depth across, then draw the skybox where depth = far.
+                gbuffer.blitDepthToScreen(gWidth, gHeight);
+                ibl.renderSkybox(view, proj);
+            }
         }
 
         glfwSwapBuffers(window);

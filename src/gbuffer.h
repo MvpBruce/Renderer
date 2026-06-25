@@ -17,6 +17,15 @@ public:
     // binds the FBO, and clears it.
     void bindForWriting() const;
 
+    // Bind the four G-buffer targets to consecutive texture units for the
+    // deferred lighting pass.
+    void bindTextures(GLenum posUnit, GLenum normalUnit, GLenum albedoUnit,
+                      GLenum materialUnit) const;
+
+    // Copy the G-buffer depth into the default framebuffer (so a forward skybox
+    // can be composited over the deferred result).
+    void blitDepthToScreen(int screenWidth, int screenHeight) const;
+
     // Returns the texture for a debug view: 1=albedo, 2=normal, 3=position.
     GLuint debugTexture(int mode) const;
 
@@ -28,6 +37,7 @@ private:
     GLuint gPosition_ = 0;   // world-space position (RGB16F)
     GLuint gNormal_ = 0;     // world-space normal   (RGB16F)
     GLuint gAlbedo_ = 0;     // albedo               (RGBA8)
+    GLuint gMaterial_ = 0;   // metallic, roughness, ao (RGBA8)
     GLuint depthRBO_ = 0;
     int width_;
     int height_;

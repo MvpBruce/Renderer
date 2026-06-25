@@ -29,10 +29,12 @@ GBuffer::GBuffer(int width, int height) : width_(width), height_(height) {
     gNormal_ = makeColorTarget(GL_RGB16F, GL_RGB, GL_FLOAT, width, height, 1);
     gAlbedo_ =
         makeColorTarget(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, width, height, 2);
+    gMaterial_ =
+        makeColorTarget(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, width, height, 3);
 
-    const GLenum drawBuffers[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
-                                   GL_COLOR_ATTACHMENT2};
-    glDrawBuffers(3, drawBuffers);
+    const GLenum drawBuffers[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
+                                   GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
+    glDrawBuffers(4, drawBuffers);
 
     glGenRenderbuffers(1, &depthRBO_);
     glBindRenderbuffer(GL_RENDERBUFFER, depthRBO_);
@@ -50,6 +52,7 @@ GBuffer::~GBuffer() {
     if (gPosition_) glDeleteTextures(1, &gPosition_);
     if (gNormal_) glDeleteTextures(1, &gNormal_);
     if (gAlbedo_) glDeleteTextures(1, &gAlbedo_);
+    if (gMaterial_) glDeleteTextures(1, &gMaterial_);
     if (depthRBO_) glDeleteRenderbuffers(1, &depthRBO_);
     if (fbo_) glDeleteFramebuffers(1, &fbo_);
 }
@@ -58,6 +61,26 @@ void GBuffer::bindForWriting() const {
     glViewport(0, 0, width_, height_);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+void GBuffer::bindTextures(GLenum posUnit, GLenum normalUnit,
+                           GLenum albedoUnit, GLenum materialUnit) const {
+    glActiveTexture(posUnit);
+    glBindTexture(GL_TEXTURE_2D, gPosition_);
+    glActiveTexture(normalUnit);
+    glBindTexture(GL_TEXTURE_2D, gNormal_);
+    glActiveTexture(albedoUnit);
+    glBindTexture(GL_TEXTURE_2D, gAlbedo_);
+    glActiveTexture(materialUnit);
+    glBindTexture(GL_TEXTURE_2D, gMaterial_);
+}
+
+void GBuffer::blitDepthToScreen(int screenWidth, int screenHeight) const {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBlitFramebuffer(0, 0, width_, height_, 0, 0, screenWidth, screenHeight,
+                      GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 GLuint GBuffer::debugTexture(int mode) const {
