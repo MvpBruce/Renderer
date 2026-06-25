@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "camera.h"
+#include "gbuffer.h"
 #include "ibl.h"
 #include "mesh.h"
 #include "model_loader.h"
@@ -34,6 +35,9 @@ Camera gCamera(glm::vec3(0.0f, 3.0f, 11.0f));
 float gLastX = gWidth / 2.0f;
 float gLastY = gHeight / 2.0f;
 bool gFirstMouse = true;
+
+// G-buffer debug view: 0=normal render, 1=albedo, 2=normal, 3=position.
+int gDebugMode = 0;
 
 void framebufferSizeCallback(GLFWwindow*, int w, int h) {
     gWidth = w;
@@ -69,6 +73,12 @@ void processInput(GLFWwindow* w, float dt) {
         gCamera.processKeyboard(Camera::Move::Up, dt);
     if (glfwGetKey(w, GLFW_KEY_Q) == GLFW_PRESS)
         gCamera.processKeyboard(Camera::Move::Down, dt);
+
+    // G-buffer debug views (0 = normal forward render).
+    if (glfwGetKey(w, GLFW_KEY_0) == GLFW_PRESS) gDebugMode = 0;
+    if (glfwGetKey(w, GLFW_KEY_1) == GLFW_PRESS) gDebugMode = 1;
+    if (glfwGetKey(w, GLFW_KEY_2) == GLFW_PRESS) gDebugMode = 2;
+    if (glfwGetKey(w, GLFW_KEY_3) == GLFW_PRESS) gDebugMode = 3;
 }
 
 struct Sphere {
@@ -202,6 +212,31 @@ int main(int argc, char** argv) {
         }
     };
 
+    // Deferred-shading G-buffer. Verification step: the geometry pass fills it
+    // and we visualize a target fullscreen (keys 1-3); key 0 is normal render.
+    GBuffer gbuffer(gWidth, gHeight);
+    Shader gbufferShader(std::string(SHADER_DIR) + "/gbuffer.vert",
+                         std::string(SHADER_DIR) + "/gbuffer.frag");
+    Shader debugShader(std::string(SHADER_DIR) + "/brdf.vert",
+                       std::string(SHADER_DIR) + "/gbuffer_debug.frag");
+
+    const float quadVerts[] = {-1.0f, 1.0f,  0.0f, 1.0f, -1.0f, -1.0f,
+                               0.0f,  0.0f,  1.0f, 1.0f, 1.0f,  1.0f,
+                               1.0f,  -1.0f, 1.0f, 0.0f};
+    GLuint quadVAO, quadVBO;
+    glGenVertexArrays(1, &quadVAO);
+    glGenBuffers(1, &quadVBO);
+    glBindVertexArray(quadVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quadVerts), quadVerts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+                          (void*)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+                          (void*)(2 * sizeof(float)));
+    glBindVertexArray(0);
+
     float lastFrame = 0.0f;
     while (!glfwWindowShouldClose(window)) {
         float now = (float)glfwGetTime();
@@ -272,10 +307,38 @@ int main(int argc, char** argv) {
         // Environment background (drawn last, depth = far plane).
         ibl.renderSkybox(view, proj);
 
+        // G-buffer verification: fill the MRT and blit a target fullscreen.
+        if (gDebugMode != 0) {
+            gbufferShader.use();
+            gbufferShader.setMat4("uView", view);
+            gbufferShader.setMat4("uProjection", proj);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, checker);
+            gbufferShader.setInt("uAlbedoTex", 0);
+            gbuffer.bindForWriting();
+            renderScene(gbufferShader, /*setMaterial=*/true);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, gWidth, gHeight);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            debugShader.use();
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, gbuffer.debugTexture(gDebugMode));
+            debugShader.setInt("uTex", 0);
+            debugShader.setInt("uMode", gDebugMode);
+            glDisable(GL_DEPTH_TEST);
+            glBindVertexArray(quadVAO);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glBindVertexArray(0);
+            glEnable(GL_DEPTH_TEST);
+        }
+
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
+    glDeleteVertexArrays(1, &quadVAO);
+    glDeleteBuffers(1, &quadVBO);
     glDeleteTextures(1, &checker);
     glfwTerminate();
     return 0;
